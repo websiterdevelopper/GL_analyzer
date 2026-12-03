@@ -1,0 +1,44 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Excel AI Assistant</title>
+</head>
+
+<body>
+
+  <h1>Excel AI Assistant</h1>
+
+  <h3>1. Upload your Excel file</h3>
+
+  <input
+    type="file"
+    id="excelFile"
+    accept=".xlsx,.xls"
+  />
+
+  <h3>2. Enter your filtering instructions</h3>
+
+  <textarea
+    id="prompt"
+    rows="6"
+    cols="60"
+    placeholder="Example: Select companies with turnover above 10 million and debt ratio below 60%."
+  ></textarea>
+
+  <br><br>
+
+  <button id="run">
+    Analyze and filter
+  </button>
+
+  <h3>Results</h3>
+
+  <p id="status">Waiting for your file...</p>
+
+  <script type="module" src="/src/main.js"></script>
+
+</body>
+</html>
