@@ -260,3 +260,34 @@ Which `index.html` is which: **`GL-anomaly-analyzer/index.html` is the only one 
 * **privacy**: the Gemini request contained no Entry_ID, description or invoice number; the only other outbound calls were App Check / reCAPTCHA;
 * Excel download (6 sheets, register of 18 rows in the same order as the engine, 25 user-criteria rows) and Word download (5 sections + appendix);
 * no horizontal page overflow at 1 024 px and 390 px; no JavaScript errors.
+
+---
+
+## 13. Preliminary data cleaning (04/12/2026)
+
+**Request:** clean the Excel data and list the cleaned data before the anomaly analysis; the cleaning must not coincide with the anomaly criteria, and any coincidence must be mentioned.
+
+**Where:** `src/cleaning.js` (pure, used by the website **and** by `npm run analyse`, so both analyse the same data). Flow on the Ledger Analysis page: Import → Validate → **Clean** → Run analysis. The analysis now runs on the cleaned rows.
+
+**Cleaning = format standardisation only:**
+
+| Rule | Example |
+|---|---|
+| Spaces and invisible characters | `"  Rapid  Colis Express "` → `"Rapid Colis Express"`; non-breaking / zero-width characters, tabs, line breaks; space-only cells → empty |
+| Amount stored as text | `"60 708,63 MAD"` → `60708.63` (unreadable text is not guessed) |
+| Amount rounded to the cent | `51970.0100001` → `51970.01` |
+| Date standardised | `"03/01/2025"` → `2025-01-03`; time of day removed |
+| Code letter case | `cc30` → `CC30`, `p03` → `P03`, `je100092` → `JE100092`; Account stored as number → text |
+| User ID letter case | `H.TAZI` → `h.tazi` (role in brackets kept) |
+| Empty row removed | rows in which every cell is blank |
+
+**Not cleaned on purpose (they ARE anomaly criteria)** and listed with counts: missing values (not filled in), duplicate rows and Entry_IDs (kept), supplier spelling variants (not merged), negative amounts (kept), unreadable dates/amounts (not guessed), account names / outliers / unusual dates (not corrected).
+
+**Coincidence check (how "it shouldn't coincide" is guaranteed):** the 21 controls are run twice, on the raw rows and on the cleaned rows. Every finding that disappears or appears is listed, linked to the entry and to the cleaning change that caused it, and the page states the number of flagged entries in both cases. Coincidences are shown on the Ledger page (warning + "coincides" tag in the log), in the investigation panel of the entry, in the report limitations, in a new `7_Data_Cleaning` sheet of the Excel report and in a "Preliminary step — Data cleaning" section of the Word report.
+
+**Listing the cleaned data:** cleaning log (line, Entry_ID, column, original value with spaces made visible, cleaned value, rule, coincidence), a viewer of the cleaned ledger (cleaned cells highlighted, original value on hover, filter "only cleaned entries"), and a **Download cleaned ledger** button (`General_Ledger_Cleaned` + `Cleaning_Log` sheets).
+
+**Results.**
+* `Atlasia_Dataset.xlsx` is already clean: 0 change, findings identical on raw and cleaned data; `npm run analyse` register unchanged (18 entries, same order).
+* Test workbook with injected format problems (stray spaces, NBSP/zero-width characters, text amount, float artefact, text date, date with time, lower-case codes and user ID, numeric account, an all-blank row, plus a duplicate row and an unreadable amount that must be kept): 12 cells cleaned, 1 row removed, duplicate and unreadable amount kept. Coincidences correctly reported: raw data 25 flagged vs cleaned 21. For example, `direct`/`p03` were alerts of the cost-centre and Product_ID controls on raw data, `H.TAZI` was an "unusual posting user", and the blank row was a data-structure alert.
+* Browser tests: 17/17 cleaning checks (card, log, coincidence filter, ledger viewer, cleaned-ledger download, analysis on cleaned data, Reports page, Excel sheet, Word section, investigation-panel note, no JS error); the 34 previous checks still pass.

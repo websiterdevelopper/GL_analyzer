@@ -4,13 +4,19 @@
 import { readFileSync } from 'node:fs';
 import { readWorkbook } from '../src/excel.js';
 import { analyse, fmtMAD, fmtDate } from '../src/detection.js';
+import { cleanLedger } from '../src/cleaning.js';
 
 const file = process.argv[2] || 'Data/Atlasia_Dataset.xlsx';
 const ctx = readWorkbook(new Uint8Array(readFileSync(file)));
 console.log(`\n=== Workbook check: ${file}`);
 ctx.checks.forEach((c) => console.log(`${c.ok ? '✓' : c.info ? '·' : '✗'} ${c.label}: ${c.detail}`));
 
-const res = analyse(ctx.rows, ctx);
+const clean = cleanLedger(ctx); // preliminary step, identical to the website
+console.log(`
+=== Data cleaning: ${clean.cellsChanged} cell(s) in ${clean.entriesChanged} entries, ${clean.rowsRemoved} empty row(s) removed; ${clean.check.identical ? 'no coincidence with anomaly criteria (raw and cleaned findings identical)' : `COINCIDES with anomaly criteria: raw ${clean.check.rawFlagged} flagged vs cleaned ${clean.check.cleanFlagged}`}`);
+clean.changes.forEach((c) => console.log(`  line ${c.line} ${c.entryId} ${c.column}: ${JSON.stringify(c.before)} -> ${JSON.stringify(c.after)}${c.coincides ? '  [coincides: ' + c.coincides.map((d) => d.effect + ' ' + d.control).join('; ') + ']' : ''}`));
+
+const res = analyse(clean.rows, ctx);
 console.log(`\n=== Period ${fmtDate(res.period?.from)} – ${fmtDate(res.period?.to)} | ${res.entries.length} entries | ${res.register.length} flagged entries`);
 const byP = {};
 res.register.forEach((r) => { byP[r.priority] = (byP[r.priority] || 0) + 1; });

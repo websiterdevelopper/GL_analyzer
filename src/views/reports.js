@@ -1,7 +1,7 @@
 // reports.js — report preview (same model as the exports: report.buildReport) and Excel / Word downloads.
 import { PRIORITIES, fmtDate } from '../detection.js';
 import { describeCriterion } from '../rules.js';
-import { exportExcel, exportWord } from '../report.js';
+import { exportExcel, exportWord, cleaningVerdict } from '../report.js';
 import { state, report } from '../session.js';
 import { showInRegister } from '../nav.js';
 import { esc, icon, int, amt, pct, badge, plural, toast } from '../ui.js';
@@ -30,13 +30,13 @@ export function mount(el) {
     <section class="card export-card">
       <span class="fi x">${icon('sheet', 20)}</span>
       <div><h3>Excel workbook</h3><p>Filterable register and working papers for the controller.</p>
-        <ul>${['1_Executive_Summary', '2_Anomaly_Register', '3_Detailed_Investigation', '4_Control_Summary', '5_Recommendations', ...(uc.length ? ['6_User_Criteria'] : [])].map((x) => `<li>${icon('dot', 12)}${x}</li>`).join('')}</ul>
+        <ul>${['1_Executive_Summary', '2_Anomaly_Register', '3_Detailed_Investigation', '4_Control_Summary', '5_Recommendations', ...(uc.length ? ['6_User_Criteria'] : []), '7_Data_Cleaning'].map((x) => `<li>${icon('dot', 12)}${x}</li>`).join('')}</ul>
         <button class="btn primary" data-export="xlsx">${icon('download', 15)}Download Excel report</button></div>
     </section>
     <section class="card export-card">
       <span class="fi w">${icon('report', 20)}</span>
       <div><h3>Word document</h3><p>Narrative report for management and audit committee (landscape, opens in Microsoft Word).</p>
-        <ul>${['Executive summary', 'Anomaly register', 'Detailed investigation (Critical and High)', 'Control and data quality summary', 'Recommendations', ...(uc.length ? ['Appendix — user-defined criteria'] : [])].map((x) => `<li>${icon('dot', 12)}${x}</li>`).join('')}</ul>
+        <ul>${['Preliminary step — data cleaning', 'Executive summary', 'Anomaly register', 'Detailed investigation (Critical and High)', 'Control and data quality summary', 'Recommendations', ...(uc.length ? ['Appendix — user-defined criteria'] : [])].map((x) => `<li>${icon('dot', 12)}${x}</li>`).join('')}</ul>
         <button class="btn" data-export="doc">${icon('download', 15)}Download Word report</button></div>
     </section>
   </div>
@@ -60,6 +60,12 @@ export function mount(el) {
       <div class="card-b">${prioritySplit(s.byPriority, PRIORITIES)}</div>
     </section>
   </div>
+
+  ${rep.cleaning ? `<section class="card" style="margin-bottom:16px">
+    <div class="card-h"><h3>Preliminary step · Data cleaning</h3><a class="btn sm ghost" href="#/ledger">Cleaning log ${icon('arrowRight', 14)}</a></div>
+    <div class="card-b"><div class="callout ${rep.cleaning.check.identical ? 'ok' : 'warn'}">${icon(rep.cleaning.check.identical ? 'checkCircle' : 'alert', 16)}<div class="grow">
+      <b>${int(rep.cleaning.cellsChanged)} cell(s) cleaned in ${plural(rep.cleaning.entriesChanged, 'entry', 'entries')}, ${plural(rep.cleaning.rowsRemoved, 'empty row')} removed.</b><br>${esc(cleaningVerdict(rep.cleaning))}</div></div></div>
+  </section>` : ''}
 
   <section class="card" style="margin-bottom:16px">
     <div class="card-h"><h3>Findings by category</h3><span class="sub">An entry can fall into several categories</span></div>

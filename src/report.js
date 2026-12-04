@@ -3,7 +3,7 @@
 // then renders them to Excel (.xlsx via SheetJS) or Word (.doc = HTML that Word opens).
 // =============================================================================
 import * as XLSX from 'xlsx';
-import { PRIORITIES, fmtMAD, fmtDate, isoDate } from './detection.js';
+import { PRIORITIES, fmtMAD, fmtDate, isoDate, toDate } from './detection.js';
 import { describeCriterion } from './rules.js';
 
 const RECOMMENDATIONS = [
@@ -152,10 +152,56 @@ export function exportExcel(rep, fileName = 'GL_anomaly_report.xlsx') {
     const ws6 = rows.length ? XLSX.utils.json_to_sheet(rows) : XLSX.utils.aoa_to_sheet([['No entry matched the user-defined criteria.']]);
     XLSX.utils.book_append_sheet(wb, ws6, '6_User_Criteria');
   }
+  if (rep.cleaning) {
+    const ws7 = XLSX.utils.aoa_to_sheet(cleaningAoa(rep.cleaning));
+    ws7['!cols'] = [8, 14, 18, 40, 40, 34, 90].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws7, '7_Data_Cleaning');
+  }
   XLSX.writeFile(wb, fileName);
 }
 
 const txSummary = (e) => `${e.id} | posted ${fmtDate(e.post)} (document ${fmtDate(e.doc)}) | ${e.account} ${e.accountName} | ${e.cc}${e.product ? ' / ' + e.product : ''} | ${e.supplier || 'no supplier'} | ${e.invoice || 'no invoice no.'} | "${e.desc}" | ${fmtMAD(e.amount)} | posted by ${e.postedBy} | approved by ${e.approvedBy || '—'}`;
+
+// ----------------------------------------------------------------------------- data cleaning
+const coincideText = (c) => (c.coincides?.length ? 'YES — ' + c.coincides.map((d) => `${d.effect === 'removed' ? 'alert removed' : 'alert added'}: ${d.control}`).join('; ') : 'No');
+export function cleaningVerdict(cl) {
+  const ch = cl.check;
+  return ch.identical
+    ? `No cleaning change coincides with an anomaly criterion: the controls give identical findings on raw and cleaned data (${ch.rawFlagged} flagged entries).`
+    : `Cleaning coincides with anomaly criteria for ${ch.entriesCoinciding} entr${ch.entriesCoinciding === 1 ? 'y' : 'ies'}${ch.indirect.length ? ` (and ${ch.indirect.length} indirect effect(s) on statistical controls)` : ''}: ${ch.rawFlagged} entries flagged on raw data, ${ch.cleanFlagged} on cleaned data`
+      + `${ch.alertsRemoved.length ? `; no longer flagged after cleaning: ${ch.alertsRemoved.map((x) => String(x).trim() || 'empty row').join(', ')}` : ''}${ch.alertsAdded.length ? `; flagged only after cleaning: ${ch.alertsAdded.join(', ')}` : ''}.`;
+}
+function cleaningAoa(cl) {
+  return [
+    ['PRELIMINARY STEP — DATA CLEANING (format standardisation before the anomaly analysis)'],
+    [`${cl.cellsChanged} cell(s) cleaned in ${cl.entriesChanged} entr${cl.entriesChanged === 1 ? 'y' : 'ies'}; ${cl.rowsRemoved} empty row(s) removed; ${cl.rows.length} entries analysed.`],
+    [cleaningVerdict(cl)],
+    [],
+    ['Rule', 'Changes', 'What is done'],
+    ...cl.rules.map((r) => [r.name, r.count, r.description]),
+    [],
+    ['Not cleaned on purpose (anomaly criteria)', 'Found', 'Detail', 'Left to the control'],
+    ...cl.kept.map((k) => [k.name, k.count ?? '', k.detail, k.control]),
+    [],
+    ['Line', 'Entry_ID', 'Column', 'Original value', 'Cleaned value', 'Rule', 'Coincides with an anomaly criterion'],
+    ...cl.changes.map((c) => [c.line, c.entryId, c.column, c.before, c.after, c.rules.map((k) => cl.rules.find((r) => r.key === k).name).join(', '), coincideText(c)]),
+    ...(cl.check.indirect.length ? [[], ['Indirect effects (statistical peer groups changed)'], ...cl.check.indirect.map((d) => ['', d.entryId, '', '', '', '', `${d.effect === 'removed' ? 'alert removed' : 'alert added'}: ${d.control}`])] : []),
+  ];
+}
+
+/** Download the cleaned General_Ledger (+ cleaning log) as an Excel workbook. */
+export function exportCleanedLedger(cl, columns, fileName = 'General_Ledger_cleaned.xlsx') {
+  const wb = XLSX.utils.book_new();
+  const dateCols = ['Posting_Date', 'Document_Date'];
+  const rows = cl.rows.map((r) => Object.fromEntries(columns.map((c) => [c, dateCols.includes(c) && toDate(r[c]) ? isoDate(toDate(r[c])) : r[c]])));
+  const ws1 = XLSX.utils.json_to_sheet(rows, { header: columns });
+  ws1['!autofilter'] = { ref: ws1['!ref'] };
+  XLSX.utils.book_append_sheet(wb, ws1, 'General_Ledger_Cleaned');
+  const ws2 = XLSX.utils.aoa_to_sheet(cleaningAoa(cl));
+  ws2['!cols'] = [8, 14, 18, 40, 40, 34, 90].map((w) => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws2, 'Cleaning_Log');
+  XLSX.writeFile(wb, fileName);
+}
 
 // ----------------------------------------------------------------------------- Word
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -173,6 +219,13 @@ export function exportWord(rep, fileName = 'GL_anomaly_report.doc') {
 </style></head><body><div class="Section1">
 <h1>General Ledger Anomaly Report — Atlasia Home Appliances SA</h1>
 <p class="small">Generated ${esc(rep.generatedAt.toLocaleString('fr-FR'))} by GL Anomaly Analyzer (deterministic controls). Investigation-support document: alerts are not conclusions of error or fraud.</p>
+
+${rep.cleaning ? `<h2>Preliminary step — Data cleaning</h2>
+<p>Before the analysis, values were standardised in format only (spaces, numbers and dates stored as text, letter case of codes and user IDs, empty rows). Missing values, duplicates, supplier variants, negative amounts and unreadable values were deliberately <b>not</b> cleaned: they are anomaly criteria and are left to the controls.</p>
+<p><b>${esc(rep.cleaning.cellsChanged)} cell(s) cleaned in ${esc(rep.cleaning.entriesChanged)} entr${rep.cleaning.entriesChanged === 1 ? 'y' : 'ies'}, ${esc(rep.cleaning.rowsRemoved)} empty row(s) removed.</b> ${esc(cleaningVerdict(rep.cleaning))}</p>
+${table(['Rule', 'Changes', 'What is done'], rep.cleaning.rules.map((r) => [r.name, r.count, r.description]))}
+${rep.cleaning.changes.length ? table(['Line', 'Entry_ID', 'Column', 'Original value', 'Cleaned value', 'Coincides with an anomaly criterion'], rep.cleaning.changes.slice(0, 200).map((c) => [c.line, c.entryId, c.column, c.before, c.after, coincideText(c)])) : ''}
+${rep.cleaning.changes.length > 200 ? `<p class="small">First 200 of ${rep.cleaning.changes.length} changes — see sheet 7_Data_Cleaning of the Excel report.</p>` : ''}` : ''}
 
 <h2>Section 1 — Executive summary</h2>
 ${table(['Item', 'Value'], [

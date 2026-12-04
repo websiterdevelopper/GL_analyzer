@@ -4,7 +4,7 @@
 // explanations, action) and from the original ledger row.
 // =============================================================================
 import { fmtDate, STATEMENT, TYPE_LABEL } from '../detection.js';
-import { state, ccName } from '../session.js';
+import { state, ccName, cleaningFor } from '../session.js';
 import { $, esc, icon, amt, badge, confidence, int, plural } from '../ui.js';
 
 const drawer = $('#drawer');
@@ -109,7 +109,8 @@ function draw() {
       ${kv('Description', esc(e.desc), 'full')}
       ${kv('Amount (MAD)', esc(amt(e.amount)), 'full amt')}
     </dl>
-    <details class="raw" style="margin-top:10px"><summary>All fields as imported from ${esc(ctx.glSheet)}</summary>
+    ${cleanNote(e)}
+    <details class="raw" style="margin-top:10px"><summary>All fields after data cleaning (${esc(ctx.glSheet)})</summary>
       <table class="t compact dense"><tbody>${rawCols}</tbody></table></details>`)}
 
     ${sec(3, 'Why the entry was flagged', `<p style="font-size:13.5px;color:var(--ink-2)">${esc(r.explanation)}</p>`)}
@@ -134,3 +135,10 @@ function draw() {
 }
 
 const typeLabel = (e) => TYPE_LABEL[e.type] || e.type;
+
+function cleanNote(e) {
+  const { changes, coincides } = cleaningFor(e);
+  if (!changes.length) return '';
+  return `<div class="clean-note"><b>Cleaned before the analysis:</b> ${changes.map((c) => `${esc(c.column)} “${esc(c.before)}” → “${esc(c.after)}”`).join(' · ')}${coincides.length
+    ? `<br><b>Coincides with an anomaly criterion:</b> ${esc(coincides.map((d) => `${d.effect === 'removed' ? 'alert removed' : 'alert added'} — ${d.control}`).join('; '))}` : ''}</div>`;
+}

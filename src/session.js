@@ -3,6 +3,7 @@
 //
 // Orchestrates the existing engine modules without changing them:
 //   excel.readWorkbook -> validateLedger (pre-analysis data checks)
+//   cleaning.cleanLedger -> format standardisation + coincidence check (raw vs cleaned)
 //   detection.analyse  -> standard controls, anomaly register
 //   rules.*            -> user-defined criteria (Control_Rules sheet, Gemini, manual)
 //   report.buildReport -> report model shared by the Reports page and the exports
@@ -13,6 +14,7 @@ import { readWorkbook } from './excel.js';
 import { analyse, REQUIRED_COLUMNS, toDate, parseAmount } from './detection.js';
 import { FIELDS, validateCriterion, applyCriterion, fieldCatalogue } from './rules.js';
 import { buildReport } from './report.js';
+import { cleanLedger } from './cleaning.js';
 
 export const DEFAULT_FILTERS = () => ({ q: '', priority: 'ALL', category: '', month: '', cc: '' });
 
@@ -23,6 +25,7 @@ export const state = {
   error: '',
   ctx: null,           // readWorkbook() result
   validation: null,    // validateLedger() result
+  clean: null,         // cleanLedger() result — the analysis runs on clean.rows
   res: null,           // analyse() result
   analysedAt: null,
   durationMs: 0,
@@ -45,7 +48,7 @@ const ACCEPTED = /\.(xlsx|xlsm|xls)$/i;
 export async function loadWorkbook(file) {
   Object.assign(state, {
     phase: 'reading', file: { name: file.name, size: file.size }, fileName: file.name.replace(/\.[^.]+$/, ''), error: '',
-    ctx: null, validation: null, res: null, analysedAt: null, criteria: [], drafts: [], filters: DEFAULT_FILTERS(), page: 1,
+    ctx: null, validation: null, clean: null, res: null, analysedAt: null, criteria: [], drafts: [], filters: DEFAULT_FILTERS(), page: 1,
     sort: { key: 'default', dir: 'desc' },
   });
   if (!ACCEPTED.test(file.name)) {
@@ -60,6 +63,7 @@ export async function loadWorkbook(file) {
     state.validation = validateLedger(state.ctx);
     state.phase = state.validation.blocking.length ? 'invalid' : 'validated';
     if (state.validation.blocking.length) state.error = state.validation.blocking.join(' ');
+    else state.clean = cleanLedger(state.ctx); // preliminary step, before any anomaly analysis
   } catch (err) {
     console.error(err);
     state.phase = 'invalid';
@@ -69,7 +73,7 @@ export async function loadWorkbook(file) {
 }
 
 export function resetWorkbook() {
-  Object.assign(state, { phase: 'empty', file: null, fileName: '', error: '', ctx: null, validation: null, res: null, analysedAt: null, criteria: [], drafts: [], filters: DEFAULT_FILTERS(), page: 1 });
+  Object.assign(state, { phase: 'empty', file: null, fileName: '', error: '', ctx: null, validation: null, clean: null, res: null, analysedAt: null, criteria: [], drafts: [], filters: DEFAULT_FILTERS(), page: 1 });
   notify();
 }
 
@@ -124,14 +128,16 @@ const findSheet = (ctx, rx) => ctx.sheetNames.find((s) => rx.test(s.replace(/[\s
 
 // ----------------------------------------------------------------------------- analysis
 export async function runAnalysis() {
-  if (!state.ctx || state.phase === 'analysing') return;
+  if (!state.ctx || !state.clean || state.phase === 'analysing') return;
   state.phase = 'analysing';
   state.error = '';
   notify();
   await paint();
   try {
     const t0 = performance.now();
-    const res = analyse(state.ctx.rows, state.ctx);
+    const res = analyse(state.clean.rows, state.ctx); // analysis on the CLEANED rows
+    res.observations.unshift(cleaningObservation(state.clean));
+    if (!state.clean.check.identical) res.limitations.unshift(cleaningLimitation(state.clean));
     const flaggedIdx = new Set(res.register.map((r) => r.entry.idx));
     res.entries.forEach((e) => { e.flagged = flaggedIdx.has(e.idx); });
     Object.assign(state, { res, criteria: [], drafts: [], filters: DEFAULT_FILTERS(), page: 1, sort: { key: 'default', dir: 'desc' } });
@@ -152,7 +158,28 @@ export async function runAnalysis() {
   notify();
 }
 
-export const report = () => buildReport(state.res, userResults());
+export const report = () => Object.assign(buildReport(state.res, userResults()), { cleaning: state.clean });
+
+/** Cleaning changes and coincidences for one analysed entry (entry.idx is its position in clean.rows). */
+export function cleaningFor(entry) {
+  const c = state.clean;
+  if (!c) return { changes: [], coincides: [] };
+  const rawIdx = c.rawIndex[entry.idx];
+  return { changes: c.changes.filter((x) => x.rawIdx === rawIdx), coincides: c.check.byRow[rawIdx] || [] };
+}
+
+function cleaningObservation(c) {
+  if (!c.changes.length) return 'Data cleaning (preliminary step): no value needed cleaning; the controls ran on the data exactly as imported.';
+  return `Data cleaning (preliminary step): ${c.cellsChanged} cell(s) standardised in ${c.entriesChanged} entr${c.entriesChanged === 1 ? 'y' : 'ies'}${c.rowsRemoved ? `, ${c.rowsRemoved} empty row(s) removed` : ''}. `
+    + (c.check.identical ? 'Running the controls on raw and cleaned data gives identical findings: no cleaning change coincides with an anomaly criterion.'
+      : `${c.check.diffs.length} finding(s) differ between raw and cleaned data (see the data cleaning log).`);
+}
+function cleaningLimitation(c) {
+  const ch = c.check;
+  return `Data cleaning coincides with anomaly criteria: on the raw data the controls would flag ${ch.rawFlagged} entries, on the cleaned data ${ch.cleanFlagged}`
+    + `${ch.alertsRemoved.length ? `; no longer flagged after cleaning: ${ch.alertsRemoved.map((x) => String(x).trim() || 'empty row').join(', ')}` : ''}`
+    + `${ch.alertsAdded.length ? `; flagged only after cleaning: ${ch.alertsAdded.join(', ')}` : ''}. The format problems themselves are listed in the data cleaning log.`;
+}
 export const userResults = () => state.criteria.map((c) => ({ criterion: c, matches: c.matches }));
 export const extraColumns = () => (state.ctx ? state.ctx.columns.filter((c) => !REQUIRED_COLUMNS.includes(c)) : []);
 export const ccName = (code) => state.ctx?.refs.costCentreTable?.find((r) => String(r.Cost_Centre).trim() === code)?.Cost_Centre_Name || '';

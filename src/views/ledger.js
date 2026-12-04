@@ -1,28 +1,30 @@
-// ledger.js — workbook import, pre-analysis data validation and analysis launch.
+// ledger.js — workbook import, pre-analysis data validation, data cleaning and analysis launch.
 import { REQUIRED_COLUMNS } from '../detection.js';
 import { state, loadWorkbook, runAnalysis, resetWorkbook } from '../session.js';
 import { go } from '../nav.js';
 import { $, esc, icon, int, fileSize, plural, toast } from '../ui.js';
+import { cleaningCard, bindCleaning } from './cleaning.js';
 
 export function mount(el) {
   const { phase, validation: v, ctx } = state;
   const stepCls = (n) => {
-    const cur = { empty: 1, reading: 1, invalid: 2, validated: 3, analysing: 3, analysed: 4 }[phase];
+    const cur = { empty: 1, reading: 1, invalid: 2, validated: 4, analysing: 4, analysed: 5 }[phase];
     if (phase === 'invalid' && n === 2) return 'error';
     return n < cur ? 'done' : n === cur ? 'current' : '';
   };
   const stepTxt = {
     1: state.file ? esc(state.file.name) : 'Excel workbook (.xlsx)',
     2: phase === 'invalid' ? 'Problem found' : v ? (v.warnings.length ? plural(v.warnings.length, 'warning') : 'No structural issue') : 'Columns, dates, amounts',
-    3: phase === 'analysed' ? `${state.res.controls.length} controls run` : phase === 'analysing' ? 'Running…' : 'Standard controls',
+    3: state.clean ? (state.clean.changes.length ? `${plural(state.clean.changes.length, 'change')}${state.clean.check.identical ? '' : ' · coincidences'}` : 'No change needed') : 'Format standardisation',
+    4: phase === 'analysed' ? `${state.res.controls.length} controls run` : phase === 'analysing' ? 'Running…' : 'Standard controls',
   };
 
   el.innerHTML = `
   <div class="page-head">
-    <div><h2>Ledger analysis</h2><p>Import the accounting workbook, review the data validation, then run the standard controls on every entry. The file is read in this browser and is never uploaded.</p></div>
+    <div><h2>Ledger analysis</h2><p>Import the accounting workbook, review the data validation and the data cleaning, then run the standard controls on every cleaned entry. The file is read in this browser and is never uploaded.</p></div>
   </div>
   <div class="steps" aria-label="Progress">
-    ${[[1, 'Import workbook'], [2, 'Validate data'], [3, 'Run analysis']].map(([n, t]) => `
+    ${[[1, 'Import workbook'], [2, 'Validate data'], [3, 'Clean data'], [4, 'Run analysis']].map(([n, t]) => `
       <div class="step ${stepCls(n)}" ${stepCls(n) === 'current' ? 'aria-current="step"' : ''}><span class="n">${stepCls(n) === 'done' ? icon('check', 12, 3) : stepCls(n) === 'error' ? '!' : n}</span><div style="min-width:0"><b>${t}</b><span>${stepTxt[n]}</span></div></div>`).join('')}
   </div>
 
@@ -31,7 +33,9 @@ export function mount(el) {
     ${phase === 'invalid' ? `<div class="callout err" role="alert">${icon('xCircle', 16)}<div class="grow"><b>The workbook cannot be analysed.</b><br>${esc(state.error)}</div></div>` : ''}
     ${v ? runCard() : ''}
     ${v ? validationCard(v, ctx) : ''}
+    ${phase !== 'invalid' ? cleaningCard() : ''}
   </div>`;
+  bindCleaning(el);
 
   // ---------------------------------------------------------------- events
   const input = $('#fileInput', el);
@@ -114,8 +118,8 @@ function runCard() {
   return `<section class="card"><div class="card-b">
     <div class="run-panel">
       <div class="txt"><b>${busy ? 'Running the standard controls…' : warn ? 'Ready to analyse, with warnings' : 'Ready to analyse'}</b>
-        <p>${busy ? `Checking ${int(v.entries)} entries: duplicates, approvals, classification, amounts, timing and data quality.`
-          : `${int(v.entries)} entries will be tested by the deterministic controls. ${warn ? 'Review the warnings below: affected entries are flagged, and controls without the required data are reported as not performed.' : 'No structural issue was found.'}`}</p></div>
+        <p>${busy ? `Checking ${int(state.clean.rows.length)} cleaned entries: duplicates, approvals, classification, amounts, timing and data quality.`
+          : `${int(state.clean.rows.length)} cleaned entries will be tested by the deterministic controls (${state.clean.changes.length ? `${plural(state.clean.changes.length, 'cleaning change')}${state.clean.check.identical ? ', none coinciding with an anomaly criterion' : ` — <b>some coincide with anomaly criteria</b>, see Data cleaning`}` : 'no cleaning change needed'}). ${warn ? 'Review the warnings below: affected entries are flagged, and controls without the required data are reported as not performed.' : 'No structural issue was found.'}`}</p></div>
       <button class="btn primary lg" data-act="run" ${busy ? 'disabled aria-busy="true"' : ''}>${busy ? '<span class="spinner"></span>Analysing…' : `${icon('play', 14)}Run Analysis`}</button>
     </div>
     ${busy ? '<div class="progress" aria-hidden="true"><b></b></div>' : ''}
