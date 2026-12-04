@@ -170,6 +170,7 @@ export function analyse(rows, ctx) {
   const add = (e, f) => findings.push({ entryId: e.id, idx: e.idx, ...f });
   const control = (name, category, tested, before, notes = '', performed = true) => {
     const ex = findings.slice(before);
+    ex.forEach((f) => { f.controlIndex = controls.length; }); // traceability: finding -> control definition (UI only)
     controls.push({
       name, category, performed, tested,
       exceptions: new Set(ex.map((f) => f.idx)).size,

@@ -3,84 +3,46 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="General ledger anomaly detection for Atlasia Home Appliances SA — ledger data is processed locally in the browser." />
+  <meta name="theme-color" content="#f7f7f5" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
   <title>GL Anomaly Analyzer</title>
-  <script type="module" src="./assets/index-LqM2S-hh.js"></script>
-  <link rel="stylesheet" href="./assets/index-Bf55WWtv.css">
+  <script type="module" crossorigin src="./assets/index-Ds43MC1_.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-5XxVzQ75.css">
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <h1>GL Anomaly Analyzer</h1>
-      <p>General ledger controls before monthly closing · Atlasia Home Appliances SA</p>
+  <a class="skip" href="#view">Skip to content</a>
+  <div class="app">
+    <aside class="sidebar" id="sidebar" aria-label="Navigation">
+      <div class="brand">
+        <span class="logo" id="brandLogo"></span>
+        <div><b>GL Anomaly Analyzer</b><span>Ledger controls</span></div>
+      </div>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="sidebar-foot" id="sidebarFoot"></div>
+    </aside>
+    <div class="scrim" id="navScrim" hidden></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false"></button>
+        <h1 id="pageTitle">Overview</h1>
+        <div class="tb-right">
+          <span class="company" id="company"></span>
+          <span class="tb-sep" aria-hidden="true"></span>
+          <span class="status-pill" id="dsStatus" role="status"></span>
+        </div>
+      </header>
+      <main id="view" class="view" tabindex="-1"></main>
     </div>
-    <span class="privacy">Ledger data is processed in your browser. Only your typed conditions (and field names/codes) are sent to Gemini.</span>
-  </header>
+  </div>
 
-  <main>
-    <!-- STEP 1 -->
-    <section class="card">
-      <h2><span class="step">1</span> Import the workbook</h2>
-      <label id="drop" class="drop">
-        <input type="file" id="excelFile" accept=".xlsx,.xls,.xlsm" hidden />
-        <strong>Drop the Excel file here</strong> or click to choose
-        <small>Expected: a <code>General_Ledger</code> sheet; <code>README</code>, <code>Data_Dictionary</code>, <code>Cost_Centres</code>, <code>Products</code> and an optional <code>Control_Rules</code> sheet are read when present.</small>
-      </label>
-      <p id="status" class="status"></p>
-      <ul id="checks" class="checks"></ul>
-    </section>
-
-    <!-- STEP 2 -->
-    <section class="card" id="results" hidden>
-      <div class="card-head">
-        <h2><span class="step">2</span> Major anomalies found</h2>
-        <div class="exports">
-          <button id="dlExcel">Download Excel report</button>
-          <button id="dlWord" class="secondary">Download Word report</button>
-        </div>
-      </div>
-      <div id="kpis" class="kpis"></div>
-      <div class="toolbar">
-        <div id="prioFilter" class="chips"></div>
-        <input id="search" type="search" placeholder="Search Entry_ID, supplier, invoice, text…" />
-      </div>
-      <p class="hint">Click a row to see the evidence, possible legitimate explanations, documents to request and the action required.</p>
-      <div class="table-wrap"><table id="register"></table></div>
-      <details class="controls">
-        <summary>Controls performed &amp; data quality summary</summary>
-        <div class="table-wrap"><table id="controlsTable"></table></div>
-        <div id="notes"></div>
-      </details>
-    </section>
-
-    <!-- STEP 3 -->
-    <section class="card" id="custom" hidden>
-      <h2><span class="step">3</span> Your own conditions <small>(optional)</small></h2>
-      <p class="hint">Describe the entries you want flagged. Gemini only <em>translates</em> your text into conditions, shown below for checking; the conditions are then applied to every entry by the app itself.</p>
-      <textarea id="prompt" rows="3" placeholder="e.g. Flag entries above 40,000 MAD posted in December 2025 without approver, priority high. — or — Écritures de CC80 passées un samedi ou un dimanche"></textarea>
-      <div class="actions">
-        <button id="runGemini">Interpret with Gemini</button>
-        <span id="geminiStatus" class="status"></span>
-      </div>
-
-      <details id="manual" class="manual">
-        <summary>Or add a condition manually (no AI)</summary>
-        <div class="builder">
-          <select id="mField"></select>
-          <select id="mOp"></select>
-          <input id="mVal" placeholder="value" />
-          <input id="mVal2" placeholder="and (for between)" hidden />
-          <select id="mPrio"><option>MEDIUM</option><option>HIGH</option><option>CRITICAL</option><option>LOW</option></select>
-          <button id="mAddCond" class="secondary">+ condition</button>
-          <button id="mApply">Apply criterion</button>
-        </div>
-        <p id="mDraft" class="hint"></p>
-      </details>
-
-      <div id="criteria"></div>
-    </section>
-  </main>
-
-  <footer>Investigation-support tool — an alert is not a conclusion of error or fraud. See <code>dev_log.md</code> for the methodology.</footer>
+  <div class="scrim" id="drawerScrim" hidden></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden></aside>
+  <div class="toasts" id="toasts"></div>
+  <div class="tooltip" id="tooltip" hidden></div>
 </body>
 </html>

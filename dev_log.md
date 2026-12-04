@@ -27,9 +27,13 @@
 
 ```
 GL-anomaly-analyzer/
-├── index.html               single page: 3 steps (import → results → own conditions)
+├── index.html               application shell (sidebar, top bar, drawer, toasts) — see § 12
 ├── src/
-│   ├── main.js              UI logic only (events, rendering)
+│   ├── main.js              shell + hash router (#/overview, #/ledger, #/anomalies, #/controls, #/reports)
+│   ├── session.js           application state and actions (import, validation, analysis, criteria) — no DOM
+│   ├── nav.js               navigation helpers shared by the views
+│   ├── ui.js, charts.js     presentation helpers, icons, dependency-free HTML/CSS charts
+│   ├── views/               one module per page + drawer.js (anomaly investigation panel)
 │   ├── excel.js             workbook reading + extraction of policy / reference tables / Control_Rules
 │   ├── detection.js         ANOMALY ENGINE — pure functions, no DOM, no network
 │   ├── rules.js             user-criteria engine (fields, operators, validation, execution)
@@ -216,7 +220,7 @@ Which `index.html` is which: **`GL-anomaly-analyzer/index.html` is the only one 
 | **Day 1 — 03/12** | Analysis of the instructions and the workbook (19 sheets; profiling of the GL); diagnosis of the Gemini integration (version, code bugs, App Check 401); detection engine, criteria engine, Excel/Word reports, UI; calibration against false positives; Node and browser tests; this log. |
 | Day 1 (afternoon) | App Check / reCAPTCHA configured by the student. Integration debugged (difficulties 11–12), live prompt tests, prompt and UX improvements (difficulty 13). **Gemini integration complete.** |
 | Day 1 (evening) | Firebase Hosting set up by the student; template overwrite repaired and re-tested (difficulty 14). |
-| Day 2 — 04/12 | Review the alerts against the course's accounting expectations; adjust wording if needed; optional deployment (Firebase Hosting: add the hosting domain to the reCAPTCHA key). |
+| Day 2 — 04/12 | **Interface redesign** (§ 12): multi-page application with sidebar navigation, dashboard, pre-analysis data validation, filterable register with investigation panel, review-before-apply for Gemini criteria, report preview. Engine results verified identical; 34 automated browser checks on the dev and production builds. |
 | Day 3 — 05/12 | Run the **surprise test file** as soon as it is released (`npm run analyse` and the web UI); review new limitations; optional Firebase Hosting deployment (`npx firebase-tools deploy`). |
 | Day 4 — 06/12 | Buffer, final report and presentation. |
 
@@ -226,3 +230,33 @@ Which `index.html` is which: **`GL-anomaly-analyzer/index.html` is the only one 
 * No official account × cost-centre mapping exists in the dataset, so allocation alerts are based on rarity and worded as "requires verification".
 * The "non-business wording" control uses a keyword list (English/French). It can miss other wordings.
 * The Word export is an HTML-based `.doc`; Word may show a compatibility notice when opening it.
+
+---
+
+## 12. Interface redesign (04/12/2026)
+
+**Goal:** turn the single scrolling page into a professional financial-control application without changing any detection, criteria or export logic.
+
+**What did not change:** `excel.js`, `rules.js`, `report.js` and `firebase.js` are untouched. `detection.js` received one additive line: each finding records the index of the control that produced it (`controlIndex`), so the investigation panel can show the exact control definition. `npm run analyse` output was compared byte for byte with the output before the redesign: **identical** (1 937 entries, 18 flagged: 2 Critical, 10 High, 6 Medium, same order).
+
+**Structure.** Persistent sidebar (Overview · Ledger Analysis · Anomalies · Custom Controls · Reports), top bar (page title, company, dataset status), hash routing so the browser Back button works. No login page was added: the application has no backend and authentication would need one. No "history" or "settings" pages were added, because nothing is stored between sessions (by design: the ledger never leaves the browser).
+
+| Page | Content |
+|---|---|
+| Overview | KPI tiles (entries, flagged, Critical, High, Medium & low, period), charts by priority, category, posting month and cost centre, top-8 priority findings. Every figure comes from the analysis; clicking a chart bar opens the register filtered on it. A welcome screen with the 4-step workflow is shown before any import. |
+| Ledger Analysis | Drag-and-drop or browse; file-type check; file name and size; **validation summary before the analysis**: worksheets detected, entries, required columns, invalid/empty dates and amounts, duplicate Entry_IDs, empty cells per column, reference tables and policy found. Blocking problems (wrong file type, no General_Ledger, empty sheet) prevent the run; other issues are listed as warnings. The analysis starts only on **Run Analysis**. |
+| Anomalies | Register with search, priority filter (with counts), category, period and cost-centre filters, removable filter chips, sorting on every column, pagination. A row opens the investigation panel: identification, original data (and all imported fields), why it was flagged, evidence per finding, **control rule applied** (definition, population tested, exceptions), legitimate explanations, priority and confidence, documents to request, recommended action. It states explicitly that an alert is not a confirmed error or fraud. |
+| Custom Controls | Two modes. **Natural language:** Gemini's translation is now shown as **editable conditions and applied only after the user validates it** (before, it was applied immediately). **Manual builder:** several conditions, AND/OR, priority, name; operators filtered by field type; value suggestions from the codes present in the file; a live preview gives the readable condition and the number of matching entries before applying. The panel lists exactly what is and is not sent to Gemini. |
+| Reports | Preview of the report sections (summary, priority and category breakdown, register, control execution summary, observations, limitations, recommendations, user criteria) and the Excel / Word downloads (unchanged generators). |
+
+**Design.** Warm neutral background, white cards, charcoal text, teal accent, Inter font; semantic colours reserved for priorities (red/orange/amber/grey) and always paired with a text label. Charts are plain HTML/CSS (no new dependency). Responsive: the sidebar becomes a menu below 920 px, the investigation panel becomes full screen on mobile, tables scroll horizontally. Keyboard: rows open with Enter, arrows move between rows, `/` focuses the search, Esc closes the panel, focus stays inside the panel while it is open.
+
+**Tests (04/12/2026)** — headless Edge (Playwright) script, run on the dev server **and** on the production build (`docs/`): 34/34 checks passed on both.
+* non-Excel file rejected with a message; real workbook: 1 937 entries, 13/13 columns, 19 worksheets listed;
+* analysis: status "18 flagged"; KPIs 1 937 / 18 / 2 / 10 / 6; chart click → register filtered to the 2 Critical entries;
+* register: 18 rows; search `temp.user02` → 2 rows; category filter; amount sort descending verified; investigation panel shows the 9 sections and the control rule; next/previous; Esc closes;
+* manual builder: `Posted_By starts with "temp"` → live preview 2 → applied, 2 matches; a 2-condition criterion; non-numeric amount rejected;
+* **live Gemini** ("Entries above 40000 MAD posted in December 2025 without approver, priority high") → shown for review as `Amount > 40 000 AND Posting_Month = 2025-12 AND Approved_By is empty`, 23 entries (same as § 9), **not applied before validation**, then applied with source "Gemini (gemini-3.5-flash-lite) — validated by the user";
+* **privacy**: the Gemini request contained no Entry_ID, description or invoice number; the only other outbound calls were App Check / reCAPTCHA;
+* Excel download (6 sheets, register of 18 rows in the same order as the engine, 25 user-criteria rows) and Word download (5 sections + appendix);
+* no horizontal page overflow at 1 024 px and 390 px; no JavaScript errors.
